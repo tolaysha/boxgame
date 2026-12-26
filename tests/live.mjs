@@ -77,13 +77,41 @@ assert.equal(state.quiz.categories.length,3);assert(state.quiz.categories.every(
 for(let i=0;i<3;i++)for(let j=0;j<6;j++){
  state=(await call('choose',{...h,category:i,card:j})).state;assert.equal(state.phase,'quiz_answer');
  const real=JSON.parse(sql.prepare('select data from rooms where code=?').get(code).data).pack.categories[i].cards[j].answer;
- await Promise.all(joined.map(p=>call('quiz_answer',{...p,step:state.step,text:real})));
- await status();assert.equal(state.completed,4);assert(!state.reveal);assert.equal(state.quiz.answer,undefined);
- await adv();assert.equal(state.phase,'quiz_reveal');assert.equal(state.reveal.accepted.length,4);
- const p=joined[0];let before=state.players.find(x=>x.id===p.id).score;state=(await call('award',{...h,player:p.id})).state;assert.equal(state.players.find(x=>x.id===p.id).score,before-state.quiz.value);state=(await call('award',{...h,player:p.id})).state;
+ const openStep=state.step,value=state.quiz.value;
+ assert(!state.reveal);assert.equal(state.quiz.answer,undefined);
+ if(i===2&&j===4){await adv();assert.equal(state.phase,'quiz_reveal');assert.equal(state.reveal.answer,real);assert.equal(state.quiz.attempts.length,0);await adv();continue}
+ if(i===2&&j===5){
+  for(const person of joined){
+   assert.equal(state.phase,'quiz_answer');const score=state.players.find(p=>p.id===person.id).score;
+   await call('quiz_buzz',{...person,step:state.step});await status();assert.equal(state.quiz.active,person.id);
+   state=(await call('quiz_judge',{...h,step:state.step,player:person.id,correct:false})).state;
+   assert.equal(state.players.find(p=>p.id===person.id).score,score-value);
+  }
+  assert.equal(state.phase,'quiz_reveal');assert.equal(state.reveal.accepted.length,0);assert.equal(state.quiz.attempts.length,joined.length);await adv();continue;
+ }
+ // Concurrent button presses are resolved atomically, and exactly one player is selected.
+ await Promise.all(joined.map(p=>call('quiz_buzz',{...p,step:openStep})));
+ await status();assert.equal(state.phase,'quiz_speaking');
+ const first=joined.find(p=>p.id===state.quiz.active);assert(first);
+ const firstScore=state.players.find(x=>x.id===first.id).score,firstStep=state.step;
+ assert.equal(state.events.filter(e=>e.kind==='buzz'&&e.step===firstStep).length,1);
+ await call('quiz_judge',{...first,step:firstStep,player:first.id,correct:true},false);
+ await call('advance',h,false);
+ state=(await call('quiz_judge',{...h,step:firstStep,player:first.id,correct:false})).state;
+ assert.equal(state.phase,'quiz_answer');assert.equal(state.players.find(x=>x.id===first.id).score,firstScore-value);
+ assert.equal(state.quiz.attempts.length,1);
+ await call('quiz_judge',{...h,step:firstStep,player:first.id,correct:false},false);
+ await call('quiz_buzz',{...first,step:state.step});await status();assert.equal(state.phase,'quiz_answer');
+ const next=joined.find(p=>p.id!==first.id),nextScore=state.players.find(p=>p.id===next.id).score;
+ await call('quiz_buzz',{...next,step:openStep});await status();assert.equal(state.phase,'quiz_answer'); // stale press
+ await call('quiz_buzz',{...next,step:state.step});await status();assert.equal(state.quiz.active,next.id);
+ state=(await call('quiz_judge',{...h,step:state.step,player:next.id,correct:true})).state;
+ assert.equal(state.phase,'quiz_reveal');assert.equal(state.reveal.answer,real);
+ assert.equal(state.players.find(p=>p.id===next.id).score,nextScore+value);
+ assert.deepEqual(state.reveal.accepted,[next.id]);
  await adv();
 }
-assert.equal(state.phase,'end');assert.equal(state.quiz.used.length,18);console.log('PASS: five rounds, personalized questions for every player, hidden truth and guesses, points and corrections, 4 concurrent players, all eighteen quiz cards, every action emits event.');
+assert.equal(state.phase,'end');assert.equal(state.quiz.used.length,18);console.log('PASS: five rounds, personalized questions for every player, hidden truth and guesses, points and corrections, 4 concurrent players, all eighteen quiz cards with atomic buzzer, incorrect penalty and correct award, stale and duplicate protection.');
 
 // Verify unique pair-only prompts with odd and maximum player counts.
 for(const total of [3,5,12,20]){
@@ -146,3 +174,8 @@ for(let r=0;r<4;r++){
 }
 assert.equal(allPrompts.size,18);
 console.log('PASS: 12-player full game uses 18 distinct approved humour prompts, no repeats.');
+
+const livePage=await (await mod.fetch(new Request('https://example.test/live'),{DB})).text();
+for(const [,script] of livePage.matchAll(/<script>([\s\S]*?)<\/script>/g))new Function(script);
+assert(livePage.includes('ЗНАЮ ОТВЕТ!'));assert(!livePage.includes('id="livefeed"'));
+console.log('PASS: live UI scripts parse, buzzer present, repeated event feed removed.');

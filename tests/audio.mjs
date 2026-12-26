@@ -14,6 +14,7 @@ for(const phase of ['collect','know_answer','quiz_answer','bluff']){
  advance(500);assert.deepEqual(timeline.volumes(),[0,.36]);
  timeline.syncMusic('vote');advance(1000);assert.deepEqual(timeline.volumes(),[.4,0]);
 }
+timeline.syncMusic('quiz_answer');advance(1000);timeline.syncMusic('quiz_speaking');advance(1000);assert.deepEqual(timeline.volumes(),[0,0]);
 timeline.syncMusic('collect');advance(500);timeline.syncMusic('reveal');advance(1000);assert.deepEqual(timeline.volumes(),[.4,0]);
 for(const track of ['show-music.mp3','answer-music.mp3']){
  const response=await worker.fetch(new Request('https://test.example/'+track+'?v=7'),{});

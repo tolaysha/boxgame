@@ -17,7 +17,7 @@ function livePack(p){
 const liveEvt=(s,p,kind,detail=null)=>{s.seq=(s.seq||0)+1;s.events.push({seq:s.seq,player:p?.id||null,name:p?.name||"Ведущий",kind,detail,step:s.step,at:Date.now()});s.events=s.events.slice(-100)};
 const liveStep=(s,phase)=>{s.phase=phase;s.step++;s.votes={};s.reveal=null;};
 const liveRound=(s,n)=>{
- s.round=n;s.questionIndex=0;s.duelRoundUsed=[];s.knowPrompt=null;s.duelCursor=0;s.duelAssignments=null;s.answers={};s.bluffs={};s.heats=[];s.heat=0;s.targetIndex=0;s.targets=[];s.options=[];s.quizCard=null;s.reveal=null;
+ s.round=n;s.questionIndex=0;s.duelRoundUsed=[];s.knowPrompt=null;s.duelCursor=0;s.duelAssignments=null;s.answers={};s.bluffs={};s.heats=[];s.heat=0;s.targetIndex=0;s.targets=[];s.options=[];s.quizCard=null;s.quizTurn=null;s.reveal=null;
  if(n>=s.pack.rounds.length){liveStep(s,"end");return}
  liveStep(s,"intro");
 };
@@ -118,16 +118,17 @@ function liveReveal(s){
  s.phase="reveal";s.step++;s.reveal={counts,winners,gains};liveEvt(s,null,"reveal");
 }
 const liveNorm=v=>String(v).toLowerCase().replace(/ё/g,"е").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+function liveQuizTurn(s){return s.quizTurn??={active:null,attempts:[]}}
 function liveQuizReveal(s){
- const c=s.pack.categories[s.quizCard[0]].cards[s.quizCard[1]], accepted=[];
- for(const p of s.players){if(s.answers[p.id]&&liveNorm(s.answers[p.id])===liveNorm(c.answer)){p.score+=c.value;accepted.push(p.id)}}
- s.reveal={answer:c.answer,accepted,value:c.value,answers:{...s.answers}};s.phase="quiz_reveal";s.step++;liveEvt(s,null,"reveal");
+ const c=s.pack.categories[s.quizCard[0]].cards[s.quizCard[1]],turn=liveQuizTurn(s);
+ s.reveal={answer:c.answer,value:c.value,accepted:turn.attempts.filter(a=>a.correct).map(a=>a.player),attempts:[...turn.attempts]};
+ turn.active=null;s.phase="quiz_reveal";s.step++;liveEvt(s,null,"reveal");
 }
 function liveView(s,token){
  const host=token===s.host,p=s.players.find(x=>x.token===token);if(!host&&!p)liveErr("Нет доступа к комнате.");
  const mode=s.pack.rounds[s.round]?.type;const playerId=p?.id;
- const collecting=s.phase==="collect"?s.answers:s.phase==="bluff"?s.bluffs:["quiz_answer","know_answer"].includes(s.phase)?s.answers:{};
- const eligible=s.phase==="vote"?s.players.filter(x=>liveVoter(s,x)).map(x=>x.id):s.phase==="bluff"?s.players.filter(x=>x.id!==liveTarget(s)).map(x=>x.id):["collect","quiz_answer","know_answer"].includes(s.phase)?s.players.map(x=>x.id):[];
+ const collecting=s.phase==="collect"?s.answers:s.phase==="bluff"?s.bluffs:s.phase==="know_answer"?s.answers:{};
+ const eligible=s.phase==="vote"?s.players.filter(x=>liveVoter(s,x)).map(x=>x.id):s.phase==="bluff"?s.players.filter(x=>x.id!==liveTarget(s)).map(x=>x.id):["collect","know_answer"].includes(s.phase)?s.players.map(x=>x.id):s.phase==="quiz_answer"?s.players.filter(x=>!(s.quizTurn?.attempts||[]).some(a=>a.player===x.id)).map(x=>x.id):[];
  let completed=s.phase==="vote"?Object.keys(s.votes):Object.keys(collecting);
  let prompt=livePrompt(s),duelTask=null,duelPersonalTotal=0,duelPersonalDone=0,duelReady=null,duelTotal=null,eligibleCount=eligible.length,completedCount=completed.length;
  if(mode==="duel"&&s.duelAssignments){
@@ -145,7 +146,7 @@ function liveView(s,token){
  const canMore=s.round<s.pack.rounds.length-1&&s.round>=0&&mode!=="know"&&(mode==="duel"&&s.duelAssignments?liveDuelCanMore(s):s.questionIndex+1<s.pack.rounds[s.round].questions.length);
  const card=s.quizCard?s.pack.categories[s.quizCard[0]].cards[s.quizCard[1]]:null;
  const options=["vote","reveal"].includes(s.phase)?s.options.map(o=>({id:o.id,text:o.text,mine:playerId===o.owner,owner:s.phase==="reveal"?o.owner:undefined,truth:s.phase==="reveal"?!!o.truth:undefined})):null;
- return {code:s.code,host,me:playerId||null,players:s.players.map(({id,name,score})=>({id,name,score})),round:s.round,rounds:s.pack.rounds.map(({title,type,tag})=>({title,type,tag})),mode,phase:s.phase,step:s.step,prompt,duelTask,duelPersonalTotal,duelPersonalDone,duelReady,duelTotal,target:liveTarget(s),heat:s.heat,heatCount:s.heats.length,targetIndex:s.targetIndex,targetCount:s.targets?.length||0,eligible:eligibleCount,completed:completedCount,eligibleIds:host?eligible:undefined,completedIds:host?completed:undefined,canAct:eligible.includes(playerId),submitted:completed.includes(playerId),myVote:s.votes[playerId]||null,options,reveal:s.reveal,events:host?s.events:[],seq:s.seq,quiz:{categories:s.pack.categories.map(c=>({title:c.title,cards:c.cards.map(v=>({value:v.value}))})),used:s.used,card:s.quizCard,question:card?.question||null,value:card?.value||0},canMore,truthReady:s.phase==="know_answer"?!!s.answers[liveTarget(s)]:null};
+ return {code:s.code,host,me:playerId||null,players:s.players.map(({id,name,score})=>({id,name,score})),round:s.round,rounds:s.pack.rounds.map(({title,type,tag})=>({title,type,tag})),mode,phase:s.phase,step:s.step,prompt,duelTask,duelPersonalTotal,duelPersonalDone,duelReady,duelTotal,target:liveTarget(s),heat:s.heat,heatCount:s.heats.length,targetIndex:s.targetIndex,targetCount:s.targets?.length||0,eligible:eligibleCount,completed:completedCount,eligibleIds:host?eligible:undefined,completedIds:host?completed:undefined,canAct:eligible.includes(playerId),submitted:completed.includes(playerId),myVote:s.votes[playerId]||null,options,reveal:s.reveal,events:host?s.events:[],seq:s.seq,quiz:{categories:s.pack.categories.map(c=>({title:c.title,cards:c.cards.map(v=>({value:v.value}))})),used:s.used,card:s.quizCard,question:card?.question||null,value:card?.value||0,active:s.quizTurn?.active||null,attempts:s.quizTurn?.attempts||[]},canMore,truthReady:s.phase==="know_answer"?!!s.answers[liveTarget(s)]:null};
 }
 function liveChange(s,action,token,b){
  let host=token===s.host,p=s.players.find(x=>x.token===token);
@@ -157,7 +158,15 @@ function liveChange(s,action,token,b){
   p={id:id(),token:id(),name,score:0};s.players.push(p);liveEvt(s,p,"join");return p.token;
  }
  if(!host&&!p)liveErr("Нет доступа.");
- if(["answer","bluff","vote","quiz_answer","know_answer"].includes(action)){
+ if(action==="quiz_buzz"){
+  if(!p)liveErr("Только игроки могут нажимать кнопку.");
+  // A competing or stale press only returns the latest state; never claims a later question.
+  if(s.phase!=="quiz_answer"||Number(b.step)!==s.step)return token;
+  const turn=liveQuizTurn(s);
+  if(turn.active||turn.attempts.some(a=>a.player===p.id))return token;
+  turn.active=p.id;liveStep(s,"quiz_speaking");liveEvt(s,p,"buzz");return token;
+ }
+ if(["answer","bluff","vote","know_answer"].includes(action)){
   if(!p)liveErr("Ведущий не отвечает.");
   if(Number(b.step)!==s.step)liveErr("Этот этап уже завершён.");
   if(action==="vote"){
@@ -166,7 +175,7 @@ function liveChange(s,action,token,b){
    if(s.votes[p.id])return token;
    s.votes[p.id]=o.id;liveEvt(s,p,"vote");return token;
   }
-  if(action==="answer"&&s.phase!=="collect"||action==="bluff"&&(s.phase!=="bluff"||p.id===liveTarget(s))||action==="quiz_answer"&&s.phase!=="quiz_answer"||action==="know_answer"&&s.phase!=="know_answer")liveErr("Приём ответов закрыт.");
+  if(action==="answer"&&s.phase!=="collect"||action==="bluff"&&(s.phase!=="bluff"||p.id===liveTarget(s))||action==="know_answer"&&s.phase!=="know_answer")liveErr("Приём ответов закрыт.");
   const content=clean(b.text,300);if(!content)liveErr("Напиши ответ.");
   if(action==="answer"&&s.duelAssignments&&s.pack.rounds[s.round].type==="duel"){
    const task=s.duelAssignments.find(t=>t.id===Number(b.duelTask)&&t.pair.includes(p.id));
@@ -187,10 +196,21 @@ function liveChange(s,action,token,b){
  if(action==="choose"){
   if(s.phase!=="quiz_board")liveErr("Сначала открой табло.");
   let i=Number(b.category),j=Number(b.card);if(!Number.isInteger(i)||!Number.isInteger(j)||i<0||i>2||j<0||j>=s.pack.categories[i].cards.length||s.used.includes(i+":"+j))liveErr("Карточка недоступна.");
-  s.quizCard=[i,j];s.answers={};liveStep(s,"quiz_answer");liveEvt(s,null,"question");return token;
+  s.quizCard=[i,j];s.quizTurn={active:null,attempts:[]};s.answers={};liveStep(s,"quiz_answer");liveEvt(s,null,"question");return token;
+ }
+ if(action==="quiz_judge"){
+  if(s.phase!=="quiz_speaking"||Number(b.step)!==s.step)liveErr("Этот ответ уже оценён.");
+  const turn=liveQuizTurn(s),player=livePlayer(s,turn.active);
+  if(!player||b.player!==player.id||typeof b.correct!=="boolean")liveErr("Выбери оценку текущему игроку.");
+  const card=s.pack.categories[s.quizCard[0]].cards[s.quizCard[1]],delta=b.correct?card.value:-card.value;
+  player.score+=delta;turn.attempts.push({player:player.id,correct:b.correct,delta});turn.active=null;
+  liveEvt(s,player,b.correct?"quiz_correct":"quiz_wrong",delta);
+  if(b.correct||turn.attempts.length>=s.players.length)liveQuizReveal(s);
+  else liveStep(s,"quiz_answer");
+  return token;
  }
  if(action==="award"){
-  if(!["quiz_reveal","know_reveal"].includes(s.phase))liveErr("Сейчас нельзя изменять очки.");
+  if(s.phase!=="know_reveal")liveErr("Сейчас нельзя изменять очки.");
   let p=livePlayer(s,b.player);if(!p||!s.reveal.answers[p.id])liveErr("Нет ответа.");
   let idx=s.reveal.accepted.indexOf(p.id);
   if(idx>=0){s.reveal.accepted.splice(idx,1);p.score-=s.reveal.value}else{s.reveal.accepted.push(p.id);p.score+=s.reveal.value}
@@ -217,7 +237,8 @@ function liveChange(s,action,token,b){
   else if(s.phase==="know_answer")liveKnowReveal(s);
   else if(s.phase==="know_reveal"){s.targetIndex++;liveKnowStart(s)}
   else if(s.phase==="quiz_answer")liveQuizReveal(s);
-  else if(s.phase==="quiz_reveal"){s.used.push(s.quizCard.join(":"));s.quizCard=null;s.answers={};if(s.used.length===s.pack.categories.reduce((n,c)=>n+c.cards.length,0))liveRound(s,s.pack.rounds.length);else liveStep(s,"quiz_board")}
+  else if(s.phase==="quiz_speaking")liveErr("Сначала оцени устный ответ.");
+  else if(s.phase==="quiz_reveal"){s.used.push(s.quizCard.join(":"));s.quizCard=null;s.quizTurn=null;s.answers={};if(s.used.length===s.pack.categories.reduce((n,c)=>n+c.cards.length,0))liveRound(s,s.pack.rounds.length);else liveStep(s,"quiz_board")}
   else liveErr("Выбери вопрос на табло.");
   liveEvt(s,null,"stage");return token;
  }
