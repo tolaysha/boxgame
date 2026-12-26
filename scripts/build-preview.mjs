@@ -1,0 +1,14 @@
+import {readFileSync,writeFileSync,existsSync} from 'node:fs';
+import {resolve} from 'node:path';
+const root=resolve(import.meta.dirname,'..');
+const worker=resolve(root,"worker/index.js"),pack=JSON.parse(readFileSync(resolve(root,"worker/question-pack.json"),"utf8"));
+let show=readFileSync(resolve(root,"worker/show.html"),"utf8").replace('__PACK_JSON__',JSON.stringify(pack).replaceAll('<','\\u003c'));
+const img=resolve(root,'worker/assets/arena.webp');
+show=show.replace('</body>', '<script>'+readFileSync(resolve(root,'worker/live-client.js'),'utf8')+'</script></body>');
+show=show.replace('__ARENA_IMG__',existsSync(img)?'data:image/webp;base64,'+readFileSync(img).toString('base64'):'');
+let source=readFileSync(worker,'utf8').replace('const SHOW_HTML = null;','const SHOW_HTML = '+JSON.stringify(show)+';').replace('const QUESTION_PACK = null;','const QUESTION_PACK = '+JSON.stringify(pack)+';');
+const music=resolve(root,'worker/assets/show-music.mp3');
+if(existsSync(music))source=source.replace('const LIVE_MUSIC = null;','const LIVE_MUSIC = '+JSON.stringify(readFileSync(music).toString('base64'))+';');
+source += '\n'+readFileSync(resolve(root,'worker/live-server.js'),'utf8');
+writeFileSync(resolve(root,"dist/server/index.js"),source);
+console.log('Compiled cartoon stage and editable question pack');

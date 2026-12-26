@@ -1,0 +1,14 @@
+{
+  "name": "vne-ringa-boxing-party",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "validate": "node scripts/validate-artifact.mjs",
+    "dev": "node scripts/dev.mjs",
+    "test": "npm run build && node tests/game.mjs && node tests/live.mjs"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
