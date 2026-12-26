@@ -26,16 +26,49 @@ const current=()=>ls?.rounds[ls.round];
 const liveButton=(label,act,cls="",disabled=false)=>'<button class="bigbtn '+cls+'" data-lact="'+act+'" '+(disabled?"disabled":"")+'>'+esc(label)+'</button>';
 const hostActor=()=>ls?.host;
 const statusText=e=>({join:"на ринге!",answer:"ответил(а)",bluff:"подготовил(а) блеф",vote:"проголосовал(а)",score:"очки изменены",leave:"вышел(а)"}[e.kind]);
-let music=null,sound=false,ctx=null;
-function sfx(kind,offset=0){if(!sound)return;try{ctx??=new (window.AudioContext||window.webkitAudioContext)();const now=ctx.currentTime+offset,o=ctx.createOscillator(),g=ctx.createGain();o.connect(g).connect(ctx.destination);o.type=kind==="stage"?"triangle":"sine";o.frequency.setValueAtTime(kind==="stage"?740:kind==="vote"?440:520,now);o.frequency.exponentialRampToValueAtTime(kind==="stage"?580:kind==="vote"?200:310,now+.13);g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(.13,now+.012);g.gain.exponentialRampToValueAtTime(.0001,now+.16);o.start(now);o.stop(now+.17)}catch{}}
+// Only the shared host screen plays audio. Both beds are unlocked by one click.
+let music=null,sound=false,ctx=null,fadeFrame=0,activeBed=null,lastCue=-Infinity;
+const answerPhases=new Set(["collect","bluff","know_answer","quiz_answer"]);
+function phaseBed(phase){return answerPhases.has(phase)?"answer":"show"}
+function syncMusic(phase=ls?.phase){
+ if(!sound||!music)return;
+ const desired=phaseBed(phase);if(activeBed===desired)return;activeBed=desired;
+ cancelAnimationFrame(fadeFrame);
+ const from=Object.fromEntries(Object.entries(music).map(([key,track])=>[key,track.volume]));
+ const start=performance.now(),duration=1000;
+ function frame(now){const t=Math.min(1,(now-start)/duration),ease=t*t*(3-2*t);
+  for(const [key,track] of Object.entries(music))track.volume=from[key]+((key===desired?(desired==="answer"?.36:.4):0)-from[key])*ease;
+  if(t<1&&sound)fadeFrame=requestAnimationFrame(frame);
+ }
+ fadeFrame=requestAnimationFrame(frame);
+}
+function sfx(kind){if(!sound||!ctx||ctx.state!=="running")return;try{
+ const now=ctx.currentTime;if(now-lastCue<.22)return;lastCue=now;
+ const o=ctx.createOscillator(),g=ctx.createGain();o.connect(g).connect(ctx.destination);o.type="sine";
+ const f=kind==="stage"?620:kind==="vote"?440:kind==="score"?700:520;
+ o.frequency.setValueAtTime(f,now);o.frequency.exponentialRampToValueAtTime(kind==="stage"?460:kind==="vote"?330:f*.78,now+.1);
+ g.gain.setValueAtTime(.0001,now);g.gain.exponentialRampToValueAtTime(kind==="stage"?.045:.035,now+.018);g.gain.exponentialRampToValueAtTime(.0001,now+.15);o.start(now);o.stop(now+.16);
+ o.onended=()=>{o.disconnect();g.disconnect()};
+ }catch{}}
 const newRoomButton=hostMode?document.createElement("button"):null;if(newRoomButton){newRoomButton.className="topbtn";newRoomButton.textContent="Новая комната";newRoomButton.hidden=true;newRoomButton.onclick=leave;header.append(newRoomButton)}
-if(hostMode){const audioButton=document.createElement("button");audioButton.className="topbtn";audioButton.textContent="🔇 Звук";header.append(audioButton);audioButton.onclick=async()=>{if(!sound){try{music??=new Audio("/show-music.mp3");music.loop=true;music.volume=.32;await music.play();sound=true;audioButton.textContent="🔊 Звук";ctx??=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();sfx("stage")}catch{message("Не удалось включить звук. Повтори нажатие.")}}else{music?.pause();sound=false;audioButton.textContent="🔇 Звук"}}}
+if(hostMode){const audioButton=document.createElement("button");audioButton.className="topbtn";audioButton.textContent="🔇 Звук";header.append(audioButton);
+ audioButton.onclick=async()=>{audioButton.disabled=true;try{
+  if(!sound){
+   music??={show:new Audio("/show-music.mp3?v=7"),answer:new Audio("/answer-music.mp3?v=7")};
+   for(const track of Object.values(music)){track.loop=true;track.volume=0}
+   ctx??=new (window.AudioContext||window.webkitAudioContext)();
+   await Promise.all([ctx.resume(),...Object.values(music).map(track=>track.play())]);
+   sound=true;activeBed=null;audioButton.textContent="🔊 Звук";syncMusic();
+  }else{sound=false;cancelAnimationFrame(fadeFrame);for(const track of Object.values(music)){track.volume=0;track.pause()}activeBed=null;audioButton.textContent="🔇 Звук"}
+ }catch{sound=false;for(const track of Object.values(music||{}))track.pause();audioButton.textContent="🔇 Звук";message("Не удалось включить звук. Повтори нажатие.")}
+ finally{audioButton.disabled=false}};
+}
 
 function showEvents(events){if(!events.length)return;
  const toast=document.createElement("div");toast.className="live-toast batch";
  for(const e of events){const item=document.createElement("div");item.textContent=e.name+" — "+statusText(e)+"!";toast.append(item)}
  mainStage.querySelectorAll(".live-toast").forEach(x=>x.remove());mainStage.append(toast);
- events.forEach((e,i)=>sfx(e.kind,Math.min(i*.045,.4)));
+ sfx(events[events.length-1].kind);
  for(const e of events){const m=e.seq%2?a:b;m.classList.add("dance");setTimeout(()=>m.classList.remove("dance"),720)}
  setTimeout(()=>toast.remove(),2200);
 }
@@ -62,7 +95,7 @@ function activityRefresh(newEvents=[]){
  if(el("livePairCount"))el("livePairCount").textContent=ls.duelReady+" / "+ls.duelTotal+" пар готовы";
 }
 const countMarkup=()=>'<div class="live-count" id="liveCount">'+ls.completed+' / '+ls.eligible+'</div><div class="progress"><i id="liveBar" style="width:'+(ls.eligible?ls.completed/ls.eligible*100:0)+'%"></i></div>';
-function renderRoomStart(){if(newRoomButton)newRoomButton.hidden=true;activity.classList.add("hidden");connection.textContent="";mainScene.innerHTML=hostMode?
+function renderRoomStart(){syncMusic("lobby");if(newRoomButton)newRoomButton.hidden=true;activity.classList.add("hidden");connection.textContent="";mainScene.innerHTML=hostMode?
  flag("ЖИВОЕ ШОУ")+'<h1 class="huge">ВНЕ<span>РИНГА!</span></h1><div class="heroSub">Создай комнату — друзья зайдут с телефонов</div><div class="heroActions">'+liveButton("Создать комнату","create","red")+' <a class="bigbtn blue live-link" href="/show">Демоверсия</a></div><p class="tagline">Используется текущий набор вопросов из редактора</p>':
  flag("ПОДКЛЮЧЕНИЕ К РИНГУ","turq")+'<h1 class="title">Твой выход!</h1><form id="liveJoin" class="live-join"><label class="caption">Код комнаты</label><input class="live-input" id="joinCode" maxlength="5" placeholder="ABCDE" value="'+esc(join||"")+'" required autocomplete="off"><label class="caption">Имя игрока</label><input class="live-input" id="joinName" maxlength="24" placeholder="Твоё имя" required autocomplete="nickname"><button class="bigbtn red" type="submit">Войти в игру</button></form>';
 }
@@ -127,7 +160,7 @@ function playerRender(){
 function renderState(){
  if(!ls){renderRoomStart();return}if(newRoomButton)newRoomButton.hidden=false;connection.textContent="● "+ls.code;connection.className="live-connection";
  const different=lastStep!==ls.step;const newEvents=ls.host?ls.events.filter(e=>e.seq>seen):[];
- if(ls.host){const sig=JSON.stringify([ls.step,ls.phase,["quiz_reveal","know_reveal"].includes(ls.phase)?ls.reveal?.accepted:[],ls.phase==="lobby"?0:ls.phase==="summary"||ls.phase==="end"?ls.players.map(x=>x.score):[]]);
+ if(ls.host){syncMusic(ls.phase);const sig=JSON.stringify([ls.step,ls.phase,["quiz_reveal","know_reveal"].includes(ls.phase)?ls.reveal?.accepted:[],ls.phase==="lobby"?0:ls.phase==="summary"||ls.phase==="end"?ls.players.map(x=>x.score):[]]);
   if(sig!==lastRender){if(different&&ls.phase!=="lobby")sfx("stage");hostRender(different&&["reveal","quiz_reveal","know_reveal"].includes(ls.phase)?"hit":different&&ls.phase==="intro"?"bell":different&&ls.phase==="end"?"win":"");lastRender=sig}
   activityRefresh(newEvents);seen=ls.seq;
  }else{const sig=JSON.stringify([ls.step,ls.submitted,ls.duelTask,ls.myVote,["quiz_reveal","know_reveal"].includes(ls.phase)?ls.reveal.accepted:[],ls.phase==="end"||ls.phase==="summary"?ls.players:[]]);

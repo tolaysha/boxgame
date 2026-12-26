@@ -223,11 +223,13 @@ if(session){app.innerHTML='<div class="panel stage"><p class="sub">Подклю�
 const SHOW_HTML = null;
 const QUESTION_PACK = null;
 const LIVE_MUSIC = null;
+const ANSWER_MUSIC = null;
 const page=html.replace("__CLIENT__","("+client.toString()+")();");
 export default {async fetch(request,env){
  const url=new URL(request.url);
  const path=url.pathname;
- if(path==="/show-music.mp3"&&LIVE_MUSIC){return new Response(Uint8Array.from(atob(LIVE_MUSIC),c=>c.charCodeAt(0)),{headers:{"Content-Type":"audio/mpeg","Cache-Control":"public, max-age=86400"}})}
+ const audioData=path==="/show-music.mp3"?LIVE_MUSIC:path==="/answer-music.mp3"?ANSWER_MUSIC:null;
+ if(audioData){return new Response(Uint8Array.from(atob(audioData),c=>c.charCodeAt(0)),{headers:{"Content-Type":"audio/mpeg","Cache-Control":"public, max-age=86400"}})}
  if(path==="/api/live"&&request.method==="POST"){try{return await liveApi(request,env)}catch(e){return json({error:String(e.message||"Ошибка сервера.")},400)}}
  if(path==="/pack.json"&&QUESTION_PACK)return json(QUESTION_PACK);
  if(SHOW_HTML&&(path==="/live"||path==="/show"||(path==="/"&&!url.searchParams.has("join"))))return new Response(SHOW_HTML,{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-cache","X-Content-Type-Options":"nosniff"}});

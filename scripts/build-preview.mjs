@@ -9,6 +9,8 @@ show=show.replace('__ARENA_IMG__',existsSync(img)?'data:image/webp;base64,'+read
 let source=readFileSync(worker,'utf8').replace('const SHOW_HTML = null;','const SHOW_HTML = '+JSON.stringify(show)+';').replace('const QUESTION_PACK = null;','const QUESTION_PACK = '+JSON.stringify(pack)+';');
 const music=resolve(root,'worker/assets/show-music.mp3');
 if(existsSync(music))source=source.replace('const LIVE_MUSIC = null;','const LIVE_MUSIC = '+JSON.stringify(readFileSync(music).toString('base64'))+';');
+const answerMusic=resolve(root,'worker/assets/answer-music.mp3');
+if(existsSync(answerMusic))source=source.replace('const ANSWER_MUSIC = null;','const ANSWER_MUSIC = '+JSON.stringify(readFileSync(answerMusic).toString('base64'))+';');
 source += '\n'+readFileSync(resolve(root,'worker/live-server.js'),'utf8');
 writeFileSync(resolve(root,"dist/server/index.js"),source);
 console.log('Compiled cartoon stage and editable question pack');
