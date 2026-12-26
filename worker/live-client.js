@@ -38,7 +38,7 @@ function syncMusic(phase=ls?.phase){
  const from=Object.fromEntries(Object.entries(music).map(([key,track])=>[key,track.volume]));
  const start=performance.now(),duration=1000;
  function frame(now){const t=Math.min(1,(now-start)/duration),ease=t*t*(3-2*t);
-  for(const [key,track] of Object.entries(music))track.volume=from[key]+((key===desired?(desired==="answer"?.36:.4):0)-from[key])*ease;
+  for(const [key,track] of Object.entries(music))track.volume=from[key]+((key===desired?(desired==="answer"?.36:.32):0)-from[key])*ease;
   if(t<1&&sound)fadeFrame=requestAnimationFrame(frame);
  }
  fadeFrame=requestAnimationFrame(frame);
@@ -55,7 +55,7 @@ const newRoomButton=hostMode?document.createElement("button"):null;if(newRoomBut
 if(hostMode){const audioButton=document.createElement("button");audioButton.className="topbtn";audioButton.textContent="🔇 Звук";header.append(audioButton);
  audioButton.onclick=async()=>{audioButton.disabled=true;try{
   if(!sound){
-   music??={show:new Audio("/show-music.mp3?v=7"),answer:new Audio("/answer-music.mp3?v=7")};
+   music??={show:new Audio("/show-music.mp3?v=9"),answer:new Audio("/answer-music.mp3?v=9")};
    for(const track of Object.values(music)){track.loop=true;track.volume=0}
    ctx??=new (window.AudioContext||window.webkitAudioContext)();
    await Promise.all([ctx.resume(),...Object.values(music).map(track=>track.play())]);
