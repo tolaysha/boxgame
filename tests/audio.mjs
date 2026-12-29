@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import worker from '../dist/server/index.js';
 const source=readFileSync(new URL('../worker/live-client.js',import.meta.url),'utf8');
-const audio=source.slice(source.indexOf('let music=null'),source.indexOf('const newRoomButton='));
+const audio=source.slice(source.indexOf('let music=null'),source.indexOf('const manageButton='));
 let clock=0,next=0,frames=new Map();
 const timeline=new Function('performance','requestAnimationFrame','cancelAnimationFrame',audio+`
 return {phaseBed, syncMusic, enable(){music={show:{volume:0},answer:{volume:0}};sound=true}, volumes(){return [music.show.volume,music.answer.volume]}};`)({now:()=>clock},fn=>{frames.set(++next,fn);return next},id=>frames.delete(id));
